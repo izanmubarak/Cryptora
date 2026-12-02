@@ -7,6 +7,7 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: Oracle
     steps:
       - name: Pull latest code and restart service
         uses: appleboy/ssh-action@v1.0.3
