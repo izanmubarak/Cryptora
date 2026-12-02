@@ -3,7 +3,7 @@
 Cryptora is an easy-to-use Telegram bot that can retrieve cryptocurrency data and news on demand.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/izanmubarak/Cryptora/refs/heads/master/Image%20Resources/Features.gif" alt="Cryptora features" width="532" height="478" />
+  <img src="https://raw.githubusercontent.com/izanmubarak/Cryptora/refs/heads/main/Image%20Resources/Features.gif" alt="Cryptora features" width="532" height="478" />
 </p>
 
 ## Status
