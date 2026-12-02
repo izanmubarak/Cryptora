@@ -7,7 +7,7 @@ def get_help_messages():
     results = [
         InlineQueryResultArticle(
             id=uuid4(),
-            title="Ask naturally",
+            title="[Temporarily Unavailable] Ask naturally",
             thumbnail_url="https://i.ibb.co/7JSfhJHX/Screenshot-2026-08-21-at-8-58-28-PM.png",
             description='"how much is half a bitcoin worth", "ethereum price today"',
             input_message_content=InputTextMessageContent(
