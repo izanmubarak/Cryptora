@@ -1,8 +1,8 @@
-name: Deploy to Oracle VM
+name: Deploy to OCI
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "main" ]
 
 jobs:
   deploy:
@@ -18,6 +18,6 @@ jobs:
           script: |
             set -e
             cd /home/opc/Cryptora
-            git pull origin master
+            git fetch origin && git reset --hard origin/main
             /home/opc/venv/bin/pip install --upgrade -r requirements.txt
             sudo systemctl restart Cryptora.service
