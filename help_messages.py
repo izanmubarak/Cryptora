@@ -7,7 +7,7 @@ def get_help_messages():
     results = [
         InlineQueryResultArticle(
             id=uuid4(),
-            title="New: Ask naturally",
+            title="Ask naturally",
             thumbnail_url="https://i.ibb.co/7JSfhJHX/Screenshot-2026-08-21-at-8-58-28-PM.png",
             description='"how much is half a bitcoin worth", "ethereum price today"',
             input_message_content=InputTextMessageContent(
@@ -22,7 +22,7 @@ def get_help_messages():
         ),
         InlineQueryResultArticle(
             id=uuid4(),
-            title="New: Start a live-updating price ticker",
+            title="Start a live-updating price ticker",
             description='"/ticker ltc xrp", "ticker for btc, eth, sol"',
             thumbnail_url="https://i.ibb.co/n8Kjr6PG/Ticker.png",
             input_message_content=InputTextMessageContent(
