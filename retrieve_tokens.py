@@ -7,7 +7,7 @@ TOKEN_FILE = PROJECT_ROOT / ".env"
 ENV_VARS = {
     "cmc": "CMC_TOKEN",
     "bot": "BOT_TOKEN",
-    "mistral": "MISTRAL_TOKEN",
+    "gemini": "GEMINI_TOKEN",
     "fmp": "FMP_TOKEN",
 }
 

@@ -19,7 +19,7 @@ root to `.env` and fill in your own values:
 BOT_TOKEN=Your_BotFather_token_here
 CMC_TOKEN=Your_CMC_API_token_here
 FMP_TOKEN=Your_Financial_Modeling_Prep_token_here
-MISTRAL_TOKEN=Your_Mistral_API_token_here
+GEMINI_TOKEN=Your_Google_AI_Studio_token_here
 ```
 
 Paste each token directly after the `=`, with no quotation marks around it. Blank lines and lines
@@ -33,10 +33,10 @@ keep a development token in the file and override it in production without editi
 | `BOT_TOKEN` | Yes | BotFather on Telegram |
 | `CMC_TOKEN` | Yes | [coinmarketcap.com/api](https://coinmarketcap.com/api/) |
 | `FMP_TOKEN` | Historical pricing only | [site.financialmodelingprep.com](https://site.financialmodelingprep.com/developer/docs) |
-| `MISTRAL_TOKEN` | No | [console.mistral.ai](https://console.mistral.ai/) |
+| `GEMINI_TOKEN` | No | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
 
 
-`MISTRAL_TOKEN` powers natural language queries (see "Anything else" in the main README). Without it,
+`GEMINI_TOKEN` powers natural language queries (see "Anything else" in the main README). Without it,
 Cryptora falls back to the typed commands and reports that the currency was not found for any query
 it cannot parse — including historical pricing asked for with a relative date such as
 `ethereum yesterday`, which needs the model. Absolute dates work either way.

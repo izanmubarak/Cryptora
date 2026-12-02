@@ -2,10 +2,12 @@ import asyncio
 import json
 import logging
 import re
+import unicodedata
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+import requests
 from telegram import InlineQueryResultArticle
 
 from calculator import crypto_calculator
@@ -15,16 +17,17 @@ from multicurrency import generate_multi_currency_list
 from news import get_news_list
 from retrieve_tokens import get_token
 from stats import get_stats_list
-from ticker import generate_ticker_list
+from ticker import DEFAULT_COINS, generate_ticker_list
 from top import get_top_cryptocurrencies
 
 logger = logging.getLogger(__name__)
-MODEL = "ministral-3b-latest"
-REQUEST_TIMEOUT = 4.0
+
+MODEL = "gemini-3.5-flash-lite"
+CONNECT_TIMEOUT = 4.0
+READ_TIMEOUT = 8.0
 MAX_TOP_LIST_SIZE = 49
 DEFAULT_TOP_LIST_SIZE = 40
 MAX_MULTICURRENCY_COINS = 10
-STRICT_SCHEMA = True
 CACHE_SIZE = 512
 _cache = OrderedDict()
 
@@ -44,39 +47,30 @@ ROUTES = (
 UNKNOWN = {"route": "unknown"}
 DISABLED_ROUTES = {}
 
-RESPONSE_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "route": {"type": "string", "enum": list(ROUTES)},
-        "coins": {"type": "array", "items": {"type": "string"}},
-        "amount": {"type": "number"},
-        "date": {"type": "string"},
-        "limit": {"type": "integer"},
-    },
-    "required": ["route", "coins"],
-}
-
-_client = None
-_client_unavailable = False
+_session = None
+_session_unavailable = False
 
 
 def build_system_prompt(today):
     """Build the routing instructions. Today's date is injected so relative dates can be resolved."""
     yesterday = (today - timedelta(days=1)).isoformat()
 
-    return f"""Route a cryptocurrency bot query to one feature. Today is {today.isoformat()} (UTC).
+    return f"""Route a cryptocurrency bot query (in any language) to one feature. Today is {today.isoformat()} (UTC).
 
 coin: one coin. multicurrency: several coins. top: ranked list (limit).
-stats: whole market. news: headlines. historical: one coin on a past date (date).
+stats: whole market. historical: one coin on a past date (date).
+news: news, headlines, articles, press, or updates (even if "crypto" is omitted, or in any language).
 crypto_to_usd: what an amount OF COIN is worth in dollars (amount = coin quantity).
 usd_to_crypto: what a DOLLAR amount buys (amount = dollars).
 ticker: a live updating pinned message, constantly updating message, or price ticker for one or more coins.
 unknown: anything else, or when unsure.
 
 If the user asks for a "ticker" or pinned message at all, ALWAYS use the ticker route.
+If the user asks for news, headlines, articles, or updates (general, market-wide, or coin-specific, in any language—e.g. "latest headlines", "noticias", "actualités", "bitcoin news"), ALWAYS use the news route.
 If the number is money ($, dollars, bucks) use usd_to_crypto; if it counts coins use crypto_to_usd.
 A conversion needs a quantity the user actually wrote. No quantity means coin, never a conversion.
-Always include "coins" ([] if none). Never invent a coin. Dates must be past, YYYY-MM-DD.
+Always include "coins" ([] if none), using English coin names or ticker symbols. Never invent a coin.
+Dates must be past, YYYY-MM-DD. Reply ONLY with a single JSON object and no other text.
 
 "generate a constantly updating message for btc" {{"route":"ticker","coins":["btc"]}}
 "start a ticker for btc and eth" {{"route":"ticker","coins":["btc","eth"]}}
@@ -88,40 +82,41 @@ Always include "coins" ([] if none). Never invent a coin. Dates must be past, YY
 "what's litecoin's 24 hour percent change" {{"route":"coin","coins":["litecoin"]}}
 "what's ethereum's market cap" {{"route":"coin","coins":["ethereum"]}}
 "anything happening in crypto" {{"route":"news","coins":[]}}
+"latest headlines" {{"route":"news","coins":[]}}
+"noticias de crypto" {{"route":"news","coins":[]}}
+"bitcoin news" {{"route":"news","coins":[]}}
 "compare bitcoin and solana" {{"route":"multicurrency","coins":["bitcoin","solana"]}}
 "tell me about dogecoin" {{"route":"coin","coins":["dogecoin"]}}
 "bitcoin today" {{"route":"coin","coins":["bitcoin"]}}
 "hey there" {{"route":"unknown","coins":[]}}"""
 
 
-def get_client():
-    global _client, _client_unavailable
+def get_session():
+    global _session, _session_unavailable
 
-    if _client_unavailable:
+    if _session_unavailable:
         return None
 
-    if _client is None:
-        token = get_token("mistral")
+    if _session is None:
+        token = get_token("gemini")
         if not token:
             logger.warning(
-                "No MISTRAL_TOKEN found in the environment or .env file. "
+                "No GEMINI_TOKEN found in the environment or .env file. "
                 "Natural language query routing is disabled."
             )
-            _client_unavailable = True
+            _session_unavailable = True
             return None
 
-        try:
-            from mistralai.client import Mistral
-        except ImportError:
-            logger.warning(
-                "The mistralai package is not installed. Natural language query routing is disabled."
-            )
-            _client_unavailable = True
-            return None
+        session = requests.Session()
+        session.headers.update(
+            {
+                "x-goog-api-key": token,
+                "Content-Type": "application/json",
+            }
+        )
+        _session = session
 
-        _client = Mistral(api_key=token)
-
-    return _client
+    return _session
 
 
 def build_cache_key(query, today):
@@ -142,7 +137,7 @@ async def route_query(query):
 
     if cache_key in _cache:
         _cache.move_to_end(cache_key)
-        logger.debug("Routing %r from cache; no Mistral call made.", query)
+        logger.debug("Routing %r from cache; no Gemini API call made.", query)
         return _cache[cache_key]
 
     parsed = await request_route(query, today)
@@ -176,71 +171,129 @@ def extract_json(text):
     return json.loads(match.group(0))
 
 
-def build_response_format():
-    from mistralai.client.models import JSONSchema, ResponseFormat
+def _extract_response_text(data):
+    parts = data["candidates"][0]["content"]["parts"]
+    texts = [
+        part["text"]
+        for part in parts
+        if isinstance(part, dict) and not part.get("thought") and isinstance(part.get("text"), str)
+    ]
+    if not texts:
+        raise ValueError("no text part in generateContent response")
+    return "\n".join(texts)
 
-    return ResponseFormat(
-        type="json_schema",
-        json_schema=JSONSchema(
-            name="cryptora_route",
-            schema_definition=RESPONSE_SCHEMA,
-            strict=STRICT_SCHEMA,
-        ),
-    )
+
+def _build_generation_config(model):
+    config = {
+        "temperature": 0,
+        "maxOutputTokens": 256,
+    }
+    if model.startswith("gemini-"):
+        config["responseMimeType"] = "application/json"
+    if model.startswith("gemini-3"):
+        config["thinkingConfig"] = {"thinkingLevel": "minimal"}
+    elif model.startswith("gemini-4"):
+        config["thinkingConfig"] = {"thinkingLevel": "low"}
+    return config
+
+
+def _post_generate_content_sync(session, payload):
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
+    response = session.post(url, json=payload, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT))
+    response.raise_for_status()
+    return response.json()
 
 
 async def request_route(query, today):
-    client = get_client()
-    if client is None:
+    session = get_session()
+    if session is None:
         return None
 
-    messages = [
-        {"role": "system", "content": build_system_prompt(today)},
-        {"role": "user", "content": query},
-    ]
+    payload = {
+        "system_instruction": {
+            "parts": [{"text": build_system_prompt(today)}],
+        },
+        "contents": [
+            {
+                "role": "user",
+                "parts": [{"text": query}],
+            },
+        ],
+        "generationConfig": _build_generation_config(MODEL),
+    }
 
     try:
-        response = await asyncio.wait_for(
-            client.chat.complete_async(
-                model=MODEL,
-                messages=messages,
-                response_format=build_response_format(),
-                temperature=0,
-                max_tokens=256,
-            ),
-            timeout=REQUEST_TIMEOUT,
+        data = await asyncio.to_thread(_post_generate_content_sync, session, payload)
+        content = _extract_response_text(data)
+        return extract_json(content)
+    except requests.ConnectTimeout:
+        logger.warning(
+            "Gemini API connection timed out after %ss (cannot reach generativelanguage.googleapis.com)",
+            CONNECT_TIMEOUT,
         )
-        content = response.choices[0].message.content
-        parsed = extract_json(content)
-        return parsed
-    except asyncio.TimeoutError:
-        logger.warning("Mistral routing timed out after %ss for query", REQUEST_TIMEOUT)
         return None
-    except (json.JSONDecodeError, TypeError, ValueError, AttributeError, IndexError) as exc:
-        logger.warning("Mistral returned an unreadable routing response: %s", exc)
+    except requests.ReadTimeout:
+        logger.warning(
+            "Gemini API read timed out after %ss waiting for %s",
+            READ_TIMEOUT,
+            MODEL,
+        )
+        return None
+    except requests.HTTPError as exc:
+        status = exc.response.status_code if exc.response is not None else None
+        body = exc.response.text[:300] if exc.response is not None else ""
+        if status == 429:
+            logger.warning("Gemini API rate limit reached: %s", body)
+        else:
+            logger.warning("Gemini API HTTP %s error: %s", status, body)
+        return None
+    except (
+        json.JSONDecodeError,
+        TypeError,
+        ValueError,
+        AttributeError,
+        IndexError,
+        KeyError,
+    ) as exc:
+        logger.warning("Gemini API returned an unreadable routing response: %s", exc)
         return None
     except Exception as exc:
-        # Rate limiting is called out separately because it is the failure most likely to show up
-        # in production and the least obvious from a generic error.
-        if getattr(exc, "status_code", None) == 429 or "429" in str(exc):
-            logger.warning("Mistral rate limit reached")
-        else:
-            logger.warning("Mistral routing failed")
+        logger.warning("Gemini API routing failed (%s): %s", type(exc).__name__, exc)
         return None
 
 
-# Words that state a quantity without using a digit
+# Words that state a quantity without using a digit (English + common multilingual forms)
 NUMBER_WORDS = frozenset(
-    "a an one two three four five six seven eight nine ten half quarter third dozen couple".split()
+    "a an one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+    "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty "
+    "ninety hundred thousand million billion trillion half quarter third dozen couple "
+    "un una uno dos tres cuatro cinco diez cien mil medio media mitad "
+    "demi moitie deux trois cinq dix cent mille "
+    "ein eine zwei drei funf zehn halb halbe "
+    "um uma dois meia meio metade "
+    "пол половина один два".split()
 )
+
+
+def _has_numeric_char(query):
+    for ch in query:
+        if ch.isdigit() or ch == "半":
+            return True
+        try:
+            unicodedata.numeric(ch)
+            return True
+        except (TypeError, ValueError):
+            continue
+    return False
 
 
 def states_a_quantity(query):
     """Return True if the query actually names an amount to convert."""
-    if any(character.isdigit() for character in query):
+    if _has_numeric_char(query):
         return True
 
-    return bool(set(re.findall(r"[a-z]+", query.lower())) & NUMBER_WORDS)
+    tokens = set(re.findall(r"[^\W\d_]+", query.lower()))
+    return bool(tokens & NUMBER_WORDS)
 
 
 # Re-check everything the model produced before any of it reaches the rest of the bot
@@ -277,6 +330,8 @@ def validate_route(parsed, today, query=""):
         coins.append(entry)
 
     if not coins:
+        if route == "ticker" and not raw_coins:
+            return {"route": "ticker", "coins": list(DEFAULT_COINS)}
         return UNKNOWN
 
     if route == "multicurrency":

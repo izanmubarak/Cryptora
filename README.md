@@ -18,7 +18,7 @@ The official instance of Cryptora is live (`@CryptoraBot`), and available for us
 - A Telegram Bot API token
 - A CoinMarketCap API key
 - A Financial Modeling Prep API key
-- A Mistral API key (Optional: required for natural language parsing including relative dates)
+- A Google AI Studio (Gemini API) key (Optional: required for natural language parsing including relative dates)
 
 ## Features
 
@@ -55,8 +55,8 @@ Type `@CryptoraBot` (or the username of your local instance) into Telegram follo
   - The reverse works as well: typing `$[x] [cryptocurrency]` will convert an amount of U.S. dollars to the desired cryptocurrency.
   - These are estimates only and should not be used for serious calculations.
 
-- **Anything else** - If your query doesn't match any of the commands above, Cryptora passes it to an LLM (Ministral 3B) to figure out which feature you're asking for. So `how much is half a bitcoin worth`, `what was ethereum trading at yesterday`, `show me the 20 biggest coins`, and `how is the market doing` all work. 
-  - The first result tells you how your question was interpreted. This requires a `MISTRAL_TOKEN` in your environment or `.env` file; without one, Cryptora falls back to the typed commands above and reports that the currency was not found for anything else.
+- **Anything else** - If your query doesn't match any of the commands above, Cryptora passes it to an LLM (Gemini 3.5 Flash-Lite via Google AI Studio) to figure out which feature you're asking for. So `how much is half a bitcoin worth`, `what was ethereum trading at yesterday`, `show me the 20 biggest coins`, and `how is the market doing` all work. 
+  - The first result tells you how your question was interpreted. This requires a `GEMINI_TOKEN` in your environment or `.env` file; without one, Cryptora falls back to the typed commands above and reports that the currency was not found for anything else.
 
 Cryptora will alert you if it detects an invalid command. A valid command will display a list of shareable entries on your screen.
 
@@ -68,4 +68,4 @@ Data is retrieved from a variety of sources:
 - Current pricing and market stats: [CoinMarketCap](https://coinmarketcap.com)
 - Historical pricing: [FinancialModelingPrep](https://site.financialmodelingprep.com)
 - News: [CoinDesk](https://www.coindesk.com) and [CoinTelegraph](https://cointelegraph.com)
-- Natural language parsing: [Mistral AI](https://mistral.ai) (Ministral 3 3B)
+- Natural language parsing: [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models) via [Google AI Studio](https://aistudio.google.com)
